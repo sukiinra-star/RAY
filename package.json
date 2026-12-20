@@ -1,0 +1,10 @@
+{
+  "name": "rayvel",
+  "private": true,
+  "workspaces": ["app", "web"],
+  "scripts": {
+    "dev": "npm run dev -w app",
+    "build": "npm run build -w app && npm run build -w web",
+    "test": "npm run test -w app"
+  }
+}

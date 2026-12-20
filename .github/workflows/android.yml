@@ -1,0 +1,53 @@
+name: Android build and release
+on:
+  workflow_dispatch:
+  push:
+    tags: ['v*']
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 20, cache: npm }
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: 17 }
+      - uses: android-actions/setup-android@v3
+      - run: npm ci
+      - run: npm run build -w app
+      - name: Prepare Android project
+        working-directory: app
+        run: |
+          test -d android || npx cap add android
+          npx cap sync android
+      - name: Assemble release/debug
+        working-directory: app/android
+        shell: bash
+        run: |
+          if [ -n "${{ secrets.RAYVEL_KEYSTORE_BASE64 }}" ]; then
+            echo "${{ secrets.RAYVEL_KEYSTORE_BASE64 }}" | base64 -d > rayvel.keystore
+            ./gradlew assembleRelease \
+              -PRAYVEL_KEYSTORE_FILE="$GITHUB_WORKSPACE/app/android/rayvel.keystore" \
+              -PRAYVEL_KEYSTORE_PASSWORD="${{ secrets.RAYVEL_KEYSTORE_PASSWORD }}" \
+              -PRAYVEL_KEY_ALIAS="${{ secrets.RAYVEL_KEY_ALIAS }}" \
+              -PRAYVEL_KEY_PASSWORD="${{ secrets.RAYVEL_KEY_PASSWORD }}"
+          else
+            ./gradlew assembleDebug
+          fi
+      - name: Name APK and checksum
+        shell: bash
+        run: |
+          VERSION="${GITHUB_REF_NAME#v}"
+          if [ -f app/android/app/build/outputs/apk/release/app-release.apk ]; then SRC=app/android/app/build/outputs/apk/release/app-release.apk; else SRC=app/android/app/build/outputs/apk/debug/app-debug.apk; fi
+          cp "$SRC" "RAYvel-v${VERSION}.apk"
+          sha256sum "RAYvel-v${VERSION}.apk" | awk '{print $1}' > "RAYvel-v${VERSION}.apk.sha256"
+      - uses: actions/upload-artifact@v4
+        with: { name: RAYvel-release, path: RAYvel-v*.apk* }
+      - name: Create release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: RAYvel-v*.apk*
+          generate_release_notes: true
